@@ -5,7 +5,9 @@ export const sign = (u) => jwt.sign({ id: u._id }, process.env.JWT_SECRET, { exp
 
 export async function requireAuth(req, res, next) {
   try {
-    const { id } = jwt.verify(req.cookies.token, process.env.JWT_SECRET);
+    const token = req.cookies?.token;
+    if (!token) return res.status(401).json({ error: "Please sign in" });
+    const { id } = jwt.verify(token, process.env.JWT_SECRET);
     const user = await User.findById(id);
     if (!user || user.accountStatus !== "active") return res.status(401).json({ error: "Unauthorized" });
     req.user = user; next();
@@ -14,10 +16,15 @@ export async function requireAuth(req, res, next) {
 export const requireRole = (...roles) => (req, res, next) =>
   roles.includes(req.user.role) ? next() : res.status(403).json({ error: "Not allowed for your role" });
 export const requireVerified = (req, res, next) =>
-  req.user.verificationStatus === "verified" ? next() : res.status(403).json({ error: "Account not verified yet" });
+  req.user.verificationStatus === "verified" ? next() : res.status(403).json({ error: "Account pending institutional verification" });
 export const validate = (schema) => (req, res, next) => {
   const r = schema.safeParse(req.body);
-  if (!r.success) return res.status(400).json({ error: "Invalid input", details: r.error.flatten() });
+  if (!r.success) {
+    const flat = r.error.flatten();
+    const firstField = Object.entries(flat.fieldErrors).find(([, msgs]) => msgs?.length);
+    const msg = firstField ? `${firstField[0]}: ${firstField[1][0]}` : "Invalid input";
+    return res.status(400).json({ error: msg, details: flat });
+  }
   req.body = r.data; next();
 };
 export const audit = (actorId, action, entityType, entityId, metadata) => AuditLog.create({ actorId, action, entityType, entityId, metadata });
